@@ -199,7 +199,7 @@ async function hydrate(){await guestSession();for(const k of Object.keys(memory)
 async function adminRows(){const profiles=result(await adminClient.from('invitados').select('*'));const rows=result(await adminClient.from('respuestas').select('*'));const names=Object.fromEntries(profiles.map(p=>[p.id,p.nombre]));return [...profiles.map(p=>({visitor:p.id,section:'passport',guest_name:p.nombre,payload:{animal:p.animal}})),...rows.map(r=>({visitor:r.invitado_id,section:reverseMap[r.actividad],guest_name:names[r.invitado_id],payload:r.datos,updated_at:r.actualizado}))]}
 async function albumRows(admin=false,offset=0){const c=admin?adminClient:guestClient;if(!admin&&!await guestSession())return [];let q=c.from('album').select('*').order('creada',{ascending:false}).range(offset,offset+11);if(!admin)q=q.eq('aprobada',true);const rows=result(await q);return await Promise.all(rows.map(async r=>{const f=await c.storage.from('album-invitados').download(r.ruta);return {...r,caption:r.descripcion,approved:r.aprobada,guest_name:r.invitado_id,image_data:f.error?'':await blobData(f.data)}}))}
 api=async function(path,{body}={}){
-if(path.startsWith('/auth/v1/token')){const a=result(await adminClient.auth.signInWithPassword(body));return a.session}
+if(path.startsWith('/auth/v1/token')){if(!adminCaptchaToken)throw Error('Espera a que termine la verificación de seguridad.');const captchaToken=adminCaptchaToken;adminCaptchaToken='';try{const a=result(await adminClient.auth.signInWithPassword({...body,options:{captchaToken}}));return a.session}finally{if(adminCaptchaWidget!==null)window.turnstile.reset(adminCaptchaWidget)}}
 if(path.includes('is_event_admin')){const u=result(await adminClient.auth.getUser()).user;return !!result(await adminClient.from('administradores').select('user_id').eq('user_id',u.id).maybeSingle())}
 if(path.includes('event_settings')){if(body){const next=body.config;if(next.results)await saveValue('resultados',aggregate(await adminRows()));await saveValue('evento',next);return []}return [{config:await publicValue('evento')||defaults}]}
 if(path.includes('public_results'))return await publicValue('resultados');
@@ -217,7 +217,10 @@ $('save6').onclick=async()=>{try{const d=structuredClone(readDesign6());if(d.eco
 const adminMode=document.documentElement.classList.contains('adminPage');
 $('adminToggle').onclick=()=>location.href='admin.html';
 render();refresh().then(()=>{if(!guestId&&!adminMode){const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.onload=setupCaptcha9;script.onerror=()=>{const f=document.querySelector('[data-section=passport] .status');status(f,'No se pudo cargar la verificación. Recarga la página.',true)};document.head.append(script)}});
+let adminCaptchaToken='',adminCaptchaWidget=null;
 if(adminMode){
+const captchaHost=document.createElement('div');captchaHost.id='adminCaptcha';$('login').querySelector('.actions').before(captchaHost);
+const captchaScript=document.createElement('script');captchaScript.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';captchaScript.onload=()=>{adminCaptchaWidget=window.turnstile.render(captchaHost,{sitekey:captchaSite9,theme:'dark',appearance:'interaction-only',callback:t=>{adminCaptchaToken=t},'expired-callback':()=>{adminCaptchaToken=''},'error-callback':()=>{adminCaptchaToken='';status($('loginStatus'),'No se pudo completar la verificación. Recarga la página.',true)}})};captchaScript.onerror=()=>status($('loginStatus'),'No se pudo cargar la verificación. Recarga la página.',true);document.head.append(captchaScript);
 $('admin').hidden=false;
 const back=document.createElement('a');back.href='index.html';back.textContent='← Volver a la web de invitados';$('admin').prepend(back);
 const content=$('adminContent'), form=$('settingsForm'), panel=$('designPanel6');
